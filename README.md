@@ -108,4 +108,9 @@ P. S. Arnoldus, M. Yani, E. S. Oktarina, S. N. Tamara, and A. I. Moruk, "Pengena
 ```
 
 ## Lisensi
-Belum ditetapkan. Tanpa lisensi, semua hak dilindungi oleh penulis.
+Kode dalam repositori ini dirilis di bawah [Lisensi MIT](LICENSE).
+
+Catatan:
+- Lisensi hanya berlaku untuk kode di repositori ini.
+- ZED SDK dan `pyzed` adalah produk Stereolabs dengan lisensi tersendiri; pasang sendiri dari situs resmi.
+- Data rekaman (`data_uji/`) tidak diterbitkan karena memuat rekaman orang dengan informed consent.
