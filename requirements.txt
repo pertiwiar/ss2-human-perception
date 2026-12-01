@@ -1,0 +1,10 @@
+# Python 3.10 (Ubuntu berbasis JetPack, NVIDIA Jetson Orin Nano)
+numpy
+opencv-python
+mediapipe          # hanya untuk hoi_skeleton.py (HOI berbasis citra, pembanding awal)
+matplotlib         # hanya untuk skrip evaluasi dan grafik
+torch==2.11.0      # di Jetson pasang wheel PyTorch dari NVIDIA yang sesuai JetPack (CUDA 12.6)
+
+# TIDAK dipasang lewat pip:
+#   pyzed  : Python API ZED SDK 5.4.1, terpasang bersama ZED SDK (https://www.stereolabs.com/developers/release)
+#   rclpy, std_msgs, sensor_msgs : ROS 2 Humble (apt), hanya untuk ss2_human_ros.py tanpa --tanpa-ros

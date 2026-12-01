@@ -1,0 +1,19 @@
+# data, rekaman, dan hasil besar TIDAK diunggah (ukuran dan privasi peraga)
+data_uji/*
+!data_uji/README.md
+*.svo
+*.svo2
+*.mp4
+*.avi
+*.mov
+# cadangan, cache, dan berkas sementara
+backup/
+__pycache__/
+*.pyc
+*.bak
+*.zip
+.claude/
+tmp/
+# konfigurasi yang dibuat otomatis saat program dijalankan
+kalibrasi_pose_ss2.json
+lantai_ss2.json
