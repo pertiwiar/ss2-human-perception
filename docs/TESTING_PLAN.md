@@ -139,7 +139,7 @@ python3 nilai_aktivitas.py data_uji/<folder_sesi>            # std: tambahkan --
 ```
 
 ### E. Pelatihan & pengujian ST-GCN (dijalankan setelah SEMUA L-sesi selesai)
-1. Daftar sesi latih/validasi di `aktivitas_gnn.py` (`SESI`) diisi sesuai tabel B — beri tahu Claude nama foldernya.
+1. Daftar sesi latih/validasi di `aktivitas_gnn.py` (`SESI`) diisi sesuai tabel B — catat nama foldernya.
 2. Latih HANYA pada L-sesi (+ data lama), lalu bekukan model (md5 dicatat) SEBELUM V-sesi dinilai.
 3. Uji model beku dan aturan lama pada V1–V4 dengan metrik yang sama (akurasi per frame, 5 s awal segmen dibuang,
    confusion matrix, TP/FN/FP/TN jatuh) → tabel pembanding untuk laporan TA.

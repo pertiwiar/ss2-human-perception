@@ -135,7 +135,7 @@ def impor_mapper():
             return SemanticMapper
         except ImportError as e:
             sys.exit(f"SemanticMapper (Tamara) tidak ditemukan: {e}. Jalankan: "
-                     f"source /home/labros/data/ros2_ws/install/setup.bash  (dan pasang update_v7).")
+                     f"source <ros2_ws>/install/setup.bash  (dan pasang update_v7).")
 
 
 def impor_seg():
@@ -374,7 +374,7 @@ def main():
     ap.add_argument("--loop", action="store_true", help="ulang rekaman SVO dari awal bila habis")
     ap.add_argument("--peta", action="store_true",
                     help="sekaligus jalankan pemeta objek Tamara (SemanticMapper) pada kamera yang SAMA -> /unified_map")
-    ap.add_argument("--engine", default="/home/labros/yolov8n-seg.engine", help="model YOLO-seg TensorRT milik Tamara")
+    ap.add_argument("--engine", default=os.path.expanduser("~/yolov8n-seg.engine"), help="model YOLO-seg TensorRT milik Tamara")
     ap.add_argument("--bukti", default="~/ros2_ws/bukti", help="folder bukti peta (gambar segmentasi, peta hunian, JSON, ringkasan)")
     ap.add_argument("--bukti-tiap", type=int, default=10, help="simpan gambar tiap N frame peta")
     ap.add_argument("--tanpa-bukti", action="store_true", help="jangan simpan bukti peta")

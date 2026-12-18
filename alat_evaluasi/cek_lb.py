@@ -1,7 +1,8 @@
-import csv,json,numpy as np,sys; sys.path.insert(0,'/home/labros/TA_SS2'); import nilai_langkah as NL
-d=sys.argv[1]; R=list(csv.DictReader(open('/home/labros/TA_SS2/data_uji/model_live_uji/'+d+'.csv')))
+import os; R0 = os.environ.get('SS2_ROOT', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # akar repo
+import csv,json,numpy as np,sys; sys.path.insert(0,R0); import nilai_langkah as NL
+d=sys.argv[1]; R=list(csv.DictReader(open(R0+'/data_uji/model_live_uji/'+d+'.csv')))
 T=np.array([float(r['t']) for r in R]); J=np.array([float(r['jarak_m']) for r in R]); L=np.array([float(r['langkah']) for r in R])
-seg=json.load(open(f'/home/labros/TA_SS2/data_uji/{d}/skenario.json'))['segmen']; lem=NL.baca_lembar(); nm=[k for k,v in NL.SESI.items() if v[0].endswith(d)][0]
+seg=json.load(open(f'{R0}/data_uji/{d}/skenario.json'))['segmen']; lem=NL.baca_lembar(); nm=[k for k,v in NL.SESI.items() if v[0].endswith(d)][0]
 el=[];ej=[];pal=0;out=[]
 for s in seg:
     if nm=="LA1_tamara" and s["no"]>=9: continue

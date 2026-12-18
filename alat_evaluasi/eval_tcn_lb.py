@@ -1,6 +1,7 @@
-import sys,json,numpy as np,torch,warnings; warnings.filterwarnings('ignore'); sys.path.insert(0,'/home/labros/TA_SS2')
+import os; R0 = os.environ.get('SS2_ROOT', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # akar repo
+import sys,json,numpy as np,torch,warnings; warnings.filterwarnings('ignore'); sys.path.insert(0,R0)
 import langkah_tcn as LT, nilai_langkah as NL
-m=LT.TCN(); m.load_state_dict(torch.load('/home/labros/TA_SS2/models/langkah_tcn.pt',map_location='cpu')); m.eval()
+m=LT.TCN(); m.load_state_dict(torch.load(R0+'/models/langkah_tcn.pt',map_location='cpu')); m.eval()
 FPS_LATIH=float(sys.argv[1])
 def sampel_ulang(x,g,fps_asal):
     n=max(5,int(round(len(x)*FPS_LATIH/fps_asal))); idx=np.linspace(0,len(x)-1,n)
@@ -12,7 +13,7 @@ for peran in ('latih_lb','validasi_lb'):
         e=[];pal=0;tp=tg=0
         for n,v in NL.SESI.items():
             if v[1]!=peran: continue
-            fps=json.load(open(f'/home/labros/TA_SS2/{v[0]}/ringkasan.json'))['fps_rata2_loop']
+            fps=json.load(open(f'{R0}/{v[0]}/ringkasan.json'))['fps_rata2_loop']
             for s in LT.segmen_data(n):
                 x=s['x'] if mode=='asli_13fps' else sampel_ulang(s['x'],s['g'],fps)[0]
                 with torch.no_grad(): d=float(m(torch.tensor(x[None])).sum())

@@ -708,7 +708,7 @@ sistem tetap melaporkan "ruang makan B" sebagai posisi terakhir. Hasil per sesi:
 
 ## 2026-11-22 — Langkah: metode ke-3 (BiLSTM) dilengkapi untuk data LB dan per jenis gerakan
 Model BiLSTM beku `models/langkah_lstm.pt` (dilatih 20 Nov di LA latih, tidak disetel ulang), hibrida, masukan disampel
-ulang ke 9,05 fps (aturan sama dengan TCN). Skrip: `$CLAUDE_JOB_DIR/tmp/eval_lstm_lb.py` (salinan eval TCN LB).
+ulang ke 9,05 fps (aturan sama dengan TCN). Skrip: `alat_evaluasi/eval_lstm_lb.py` (salinan eval TCN LB).
 
 | Data LB | Aturan | TCN hibrida | BiLSTM hibrida |
 |---|---|---|---|

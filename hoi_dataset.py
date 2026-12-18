@@ -65,9 +65,9 @@ def main():
                 for te in np.arange(a + 0.8, b, 0.4): tambah(feat, ok, te, 2)
                 f1, f2, f3, f4 = np.searchsorted(d['T'], [a - 1.0, a, b, b + 1.0])
                 cat = f'{sk}; yakin={v["yakin"]}'
-                rows += [(int(f1), int(f2) - 1, 'reaching', 'visual_claude', cat),
-                         (int(f2), int(f3) - 1, 'grasp_transport', 'visual_claude', cat),
-                         (int(f3), int(f4) - 1, 'release', 'visual_claude', cat)]
+                rows += [(int(f1), int(f2) - 1, 'reaching', 'visual', cat),
+                         (int(f2), int(f3) - 1, 'grasp_transport', 'visual', cat),
+                         (int(f3), int(f4) - 1, 'release', 'visual', cat)]
         with open(os.path.join(HM.DU, 'labels', f'{nm}.csv'), 'w', newline='') as fo:
             w = csv.writer(fo); w.writerow(['start_frame', 'end_frame', 'label', 'annotator', 'catatan'])
             for r in sorted(rows): w.writerow(r)
