@@ -4,6 +4,11 @@
 
 Bagian dari sistem terpadu pemandu benda di dalam ruangan untuk tunanetra (Tugas Akhir, S1 Teknik Komputer, Telkom University Surabaya).
 
+<p align="center">
+  <img src="docs/img/demo_hoi.gif" alt="Demo: kerangka tubuh BODY_38 dan deteksi interaksi tangan-benda (mengambil dan memindahkan kaleng)" width="720">
+  <br><em>Demo: kerangka BODY_38 dari kamera ZED 2 (dinding, 2,24 m) saat mengambil dan memindahkan kaleng (interaksi tangan-benda). Rekaman sesi HK1, hasil overlay program.</em>
+</p>
+
 **Penulis:** Pertiwi Susliani Arnoldus
 **Pembimbing:** Mohamad Yani, Eka Sari Oktarina
 **Anggota tim:** Sisilia Nona Tamara (Subsistem 1, peta dan objek), Pertiwi Susliani Arnoldus (Subsistem 2, persepsi manusia), Aprilia Inasensia Moruk (Subsistem 3, integrasi)
