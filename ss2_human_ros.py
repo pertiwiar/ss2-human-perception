@@ -26,7 +26,7 @@ Pemakaian:
   python3 ss2_human_ros.py --tanpa-ros     # uji tanpa ROS (hanya cetak)
   python3 ss2_human_ros.py --tanpa-ros --svo data_uji/X/sesi.svo2 --csv data_uji/X/pose.csv   # (2026-11-15) log per frame
 """
-import os, sys, json, time, argparse, collections, csv
+import os, sys, json, time, argparse, collections, csv, math
 
 import numpy as np
 
@@ -87,6 +87,52 @@ def tampilkan_muat_layar(cv2, nama, frame, lebar_maks=None):
 # 2026-11-28: arah hadap hanya "yakin" bila orang dekat kamera. Uji HD 26 Nov (3 peraga): <= ~2 m median galat 8,1°, terbalik 8%;
 # >= 3,5 m median 24°, terbalik 25% (BODY_38 menukar kiri-kanan tubuh saat menyamping jauh dari kamera).
 HADAP_YAKIN_MAKS_M = float(os.environ.get("SS2_HADAP_YAKIN_MAKS_M", "3.0"))
+# 2026-12-02 (disamakan dengan salinan integrasi SS3): arah jalan dari lintasan pusat tubuh (PELVIS+HIP teramati) di kerangka
+# lantai, jendela 1 s, >= 0,25 m/s dan >= 0,20 m; ujung = median sepertiga sampel. Konvensi sudut = heading_lantai_deg.
+ARAH_JALAN_JENDELA_S, ARAH_JALAN_V_MIN, ARAH_JALAN_MIN_M = 1.0, 0.25, 0.20
+# 2026-12-02 ARAH HADAP GABUNGAN. Uji e2e 2 Des: arah hadap badan (BODY_38) SAAT BERJALAN tidak andal (vs lintasan: median
+# galat 64-81 deg, terbalik 16-32%, juga di kamar <= 3 m); saat diam <= 2 m baik (median 8 deg, uji HD 26 Nov).
+# (1) berjalan (pose BERDIRI/None, arah jalan <= HADAP_JALAN_SEGAR_S lalu) -> arah hadap = arah jalan, yakin di semua jarak;
+# (2) diam -> arah badan; <= HADAP_ACUAN_JALAN_S sesudah berhenti jalan dan berlawanan > HADAP_LOMPAT_DEG -> dibalik 180.
+# Putar ulang 4 sesi 2 Des (frame berjalan): median galat 64-81 -> 11-15 deg (alat_evaluasi/uji_hadap_gabung.py).
+# heading_badan_deg = mentah (dipakai model HOI, tidak berubah). SS2_HADAP_JALAN=0 = perilaku sebelumnya.
+HADAP_JALAN = os.environ.get("SS2_HADAP_JALAN", "1") == "1"
+# 2026-12-03 ARAH HADAP ML: PedRecNet (IEEE IV 2022, dilatih MEBOW) dari citra -> hadap_pedrec.py.
+# Heading badan diganti hasil model (HOI tetap memakai arah badan keypoint mentah). SS2_HADAP_ML=0 = arah aturan (lama).
+# 2026-12-04: DEFAULT AKTIF (uji live HD3: ML median 5 deg, terbalik 0% vs aturan 20 deg, 31%; TESTING_RESULTS.md).
+HADAP_ML = os.environ.get("SS2_HADAP_ML", "1") == "1"
+# 2026-12-04: torch pip memuat cuBLAS 12.9/13.1 yang tak cocok dgn CUDA 12.6 JetPack (CUBLAS_STATUS_ALLOC_FAILED).
+# Bila ML aktif dan LD_PRELOAD belum berisi cuBLAS sistem, program menjalankan ulang dirinya sekali dengan LD_PRELOAD itu.
+_CUBLAS_SISTEM = ["/usr/local/cuda/lib64/libcublas.so.12", "/usr/local/cuda/lib64/libcublasLt.so.12"]
+if HADAP_ML and __name__ == "__main__" and "libcublas" not in os.environ.get("LD_PRELOAD", "") \
+        and all(os.path.exists(f) for f in _CUBLAS_SISTEM) and os.environ.get("SS2_SUDAH_PRELOAD") != "1":
+    _env = dict(os.environ, SS2_SUDAH_PRELOAD="1",
+                LD_PRELOAD=":".join(_CUBLAS_SISTEM + ([os.environ["LD_PRELOAD"]] if os.environ.get("LD_PRELOAD") else [])))
+    os.execve(sys.executable, [sys.executable] + sys.argv, _env)
+HADAP_ML_SEGAR_S = 0.3
+HADAP_ML_AKTIF = [HADAP_ML]                       # dimatikan otomatis bila model gagal dimuat/dijalankan
+HADAP_JALAN_SEGAR_S, HADAP_LOMPAT_DEG, HADAP_ACUAN_JALAN_S = 0.5, 120.0, 3.0
+# 2026-12-03: arah jalan baru SAH bila >= ARAH_JALAN_KONSISTEN_N hitungan berturut-turut valid dan searah (sebaran
+# <= ARAH_JALAN_SEBARAN_DEG), dan tidak ada lompatan posisi > ARAH_JALAN_LOMPAT_M antar-sampel (glitch depth).
+# Sebab: uji e2e_A 2 Des 23:55:20 -> lompatan depth 0,3 m saat peraga berputar di tempat terbaca "jalan" 34 deg (1 frame).
+ARAH_JALAN_KONSISTEN_N, ARAH_JALAN_SEBARAN_DEG, ARAH_JALAN_LOMPAT_M = 4, 45.0, 0.25
+
+
+def _selisih_deg(a, b):
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
+def gabung_hadap(t, h_badan, arah_jalan_deg, t_arah_jalan, berdiri=True):
+    """Arah hadap gabungan (konvensi heading_lantai_deg) -> (heading, sumber 'jalan' | 'badan' | 'badan_dibalik' | None)."""
+    umur = None if (t_arah_jalan is None or arah_jalan_deg is None) else t - t_arah_jalan
+    if berdiri and umur is not None and umur <= HADAP_JALAN_SEGAR_S:
+        return float(arah_jalan_deg), "jalan"
+    if h_badan is None:
+        return None, None
+    if berdiri and umur is not None and umur <= HADAP_ACUAN_JALAN_S \
+            and abs(_selisih_deg(h_badan, arah_jalan_deg)) > HADAP_LOMPAT_DEG:
+        return _selisih_deg(h_badan + 180.0, 0.0), "badan_dibalik"
+    return float(h_badan), "badan"
 POSE_TIDAK_ADA_S = 1.0                                              # tubuh penuh tak terlihat selama ini -> pose kosong
 JATUH_VALID = (None, "BERBARING", "TIDAK PASTI")                    # label pose_auto v2 yang membenarkan kandidat jatuh
 # 2026-11-15 (4): dari kamera 2,2-2,4 m orang berbaring miring sering terbaca MEMBUNGKUK/JONGKOK (sesi jatuh_2m4 segmen 9:
@@ -192,6 +238,51 @@ class AnalisaManusia:
         self.t_lantai = None
         self.acuan_kepala = collections.deque(maxlen=300)  # 2026-11-16 (2m4k): tinggi kepala saat berdiri yakin
         self.no_orang = None                               # 2026-11-16 (2m4k): nomor orang dari PemilihOrang
+        self._jejak_lantai = collections.deque()          # 2026-12-02: (t, x, z) pusat tubuh di kerangka lantai
+        self._arah_jalan_deg = self._t_arah_jalan = None
+        self.hadap_ml = None                               # 2026-12-03: (t, heading_lantai_deg, phi_deg) dari PedRecNet
+        self._kand_jalan = collections.deque()           # 2026-12-03: hitungan arah jalan berturut-turut
+
+    def _perbarui_arah_jalan(self, t, p_lantai):
+        """2026-12-02: arah perpindahan pusat tubuh di bidang lantai selama ARAH_JALAN_JENDELA_S terakhir."""
+        self._jejak_lantai.append((t, float(p_lantai[0]), float(p_lantai[2])))
+        while self._jejak_lantai and t - self._jejak_lantai[0][0] > ARAH_JALAN_JENDELA_S:
+            self._jejak_lantai.popleft()
+        j = list(self._jejak_lantai)
+        if len(j) < 6 or j[-1][0] - j[0][0] < 0.7 * ARAH_JALAN_JENDELA_S:
+            self._kand_jalan.clear()
+            return
+        if max(math.hypot(j[i][1] - j[i - 1][1], j[i][2] - j[i - 1][2]) for i in range(1, len(j))) > ARAH_JALAN_LOMPAT_M:
+            self._kand_jalan.clear()                       # 2026-12-03: lompatan posisi (glitch depth) di jendela
+            return
+        k = max(2, len(j) // 3)
+        x0, z0 = np.median([q[1] for q in j[:k]]), np.median([q[2] for q in j[:k]])
+        x1, z1 = np.median([q[1] for q in j[-k:]]), np.median([q[2] for q in j[-k:]])
+        dx, dz = x1 - x0, z1 - z0
+        d = math.hypot(dx, dz)
+        dt = np.median([q[0] for q in j[-k:]]) - np.median([q[0] for q in j[:k]])
+        if dt <= 0 or d < ARAH_JALAN_MIN_M or d < ARAH_JALAN_V_MIN * dt:
+            self._kand_jalan.clear()
+            return
+        # 2026-12-03: gerak jalan merata & lurus: satu langkah sampel <= 1/2 perpindahan (bukan geser tiba-tiba), titik tengah
+        # (median sepertiga tengah) <= 0,35 x perpindahan dari garis ujung-ujung (bukan berputar di tempat)
+        if max(math.hypot(j[i][1] - j[i - 1][1], j[i][2] - j[i - 1][2]) for i in range(1, len(j))) > 0.5 * d:
+            self._kand_jalan.clear()
+            return
+        n3 = len(j) // 3
+        xm, zm = np.median([q[1] for q in j[n3:len(j) - n3]]), np.median([q[2] for q in j[n3:len(j) - n3]])
+        if abs((xm - x0) * dz - (zm - z0) * dx) / d > 0.35 * d:
+            self._kand_jalan.clear()
+            return
+        kand = math.degrees(math.atan2(dx, dz))
+        self._kand_jalan.append(kand)
+        while len(self._kand_jalan) > ARAH_JALAN_KONSISTEN_N:
+            self._kand_jalan.popleft()
+        if len(self._kand_jalan) < ARAH_JALAN_KONSISTEN_N or max(
+                abs(_selisih_deg(a_, kand)) for a_ in self._kand_jalan) > ARAH_JALAN_SEBARAN_DEG:
+            return                                         # 2026-12-03: belum konsisten -> arah jalan lama tetap
+        self._arah_jalan_deg = kand
+        self._t_arah_jalan = t
 
     def set_lantai(self, lantai):
         self.lantai = lantai
@@ -274,6 +365,22 @@ class AnalisaManusia:
             heading = FF.heading_deg(person.keypoint, self.lantai)
             kl = self.lantai.ke_lantai(np.asarray(data["head_position"], dtype=float))      # 2026-11-28 jarak horizontal
             jarak_kamera = float(np.hypot(kl[0], kl[2]))
+        if person is not None and self.lantai is not None:     # 2026-12-02: arah jalan dari pusat tubuh (PELVIS+HIP teramati)
+            from ekstrak_skeleton_svo import ok_kp
+            kp, kc = np.asarray(person.keypoint, float), np.asarray(person.keypoint_confidence, float)
+            pp = [kp[IDX_POSE[n]] for n in ("PELVIS", "LEFT_HIP", "RIGHT_HIP") if ok_kp(kp, kc, IDX_POSE[n])]
+            if pp:
+                self._perbarui_arah_jalan(t, self.lantai.ke_lantai(np.mean(pp, axis=0)))
+        heading_badan, hadap_sumber = heading, ("badan" if heading is not None else None)
+        if HADAP_ML and self.hadap_ml is not None and self.hadap_ml[1] is not None \
+                and t - self.hadap_ml[0] <= HADAP_ML_SEGAR_S:              # 2026-12-03: ganti arah badan dgn model ML
+            heading, hadap_sumber = self.hadap_ml[1], "ml"
+        if HADAP_JALAN and self.lantai is not None and (heading is not None or self._t_arah_jalan is not None):
+            pakai_ml = hadap_sumber == "ml"
+            heading, hadap_sumber = gabung_hadap(t, heading, self._arah_jalan_deg, self._t_arah_jalan,
+                                                 berdiri=self.pose in (None, "BERDIRI"))
+            if pakai_ml and hadap_sumber in ("badan", "badan_dibalik"):
+                hadap_sumber = hadap_sumber.replace("badan", "ml")
         # jatuh: pakai tinggi kepala di atas LANTAI bila lantai sudah diketahui (sumbu Y kamera miring ikut berubah
         # saat orang mendekat/menjauh kamera -> rawan alarm palsu); tanpa lantai, perilaku lama dipertahankan.
         y_kepala = tinggi_kepala if tinggi_kepala is not None else (data["head_position"][1] if data else None)
@@ -326,7 +433,13 @@ class AnalisaManusia:
             "tinggi_kepala_m": round(tinggi_kepala, 3) if tinggi_kepala is not None else None,
             "heading_lantai_deg": round(heading, 1) if heading is not None else None,
             "jarak_kamera_m": round(jarak_kamera, 2) if jarak_kamera is not None else None,                 # 2026-11-28
-            "hadap_yakin": bool(heading is not None and jarak_kamera is not None and jarak_kamera <= HADAP_YAKIN_MAKS_M),
+            # 2026-12-02: arah dari lintasan (sedang berjalan) andal di semua jarak -> yakin; arah badan tetap <= 3 m
+            "hadap_yakin": bool(heading is not None and (hadap_sumber == "jalan" or (
+                jarak_kamera is not None and jarak_kamera <= HADAP_YAKIN_MAKS_M))),
+            "heading_badan_deg": round(heading_badan, 1) if heading_badan is not None else None,     # 2026-12-02 mentah
+            "hadap_sumber": hadap_sumber,                                                             # 2026-12-02
+            "arah_jalan_deg": round(self._arah_jalan_deg, 1) if self._arah_jalan_deg is not None else None,
+            "arah_jalan_umur_s": round(t - self._t_arah_jalan, 2) if self._t_arah_jalan is not None else None,
             "tinggi_kamera_m": round(self.lantai.tinggi_kamera, 3) if self.lantai is not None else None,
         }
 
@@ -521,7 +634,8 @@ def main():
         wcsv = csv.writer(fcsv)
         wcsv.writerow(["t", "ts_ns", "svo_frame", "orang", "id", "pose", "pose_status", "fall", "tinggi_kepala_m",
                        "heading_lantai_deg", "yaw_deg", "hadap", "kepala_x", "kepala_y", "kepala_z", "tinggi_kamera_m",
-                       "catatan_jatuh", "pesan", "f_tilt", "f_knee", "f_thigh", "f_ratio", "f_extent", "f_neck_above"])
+                       "catatan_jatuh", "pesan", "f_tilt", "f_knee", "f_thigh", "f_ratio", "f_extent", "f_neck_above",
+                       "heading_badan_deg", "hadap_sumber", "arah_jalan_deg"])   # 2026-12-02 kolom tambahan di akhir
         print(f">>> CSV per frame: {a.csv}")
     # 2026-11-16: default RuntimeParameters.measure3D_reference_frame = CAMERA -> dengan --odometri keypoint tetap di
     # kerangka kamera sehingga koreksi odometri tidak berpengaruh (bila kamera tersenggol, tubuh "tenggelam" di bawah lantai).
@@ -529,6 +643,7 @@ def main():
     rp_grab = sl.RuntimeParameters()
     if a.odometri:
         rp_grab.measure3D_reference_frame = sl.REFERENCE_FRAME.WORLD
+    hadap_ml = None                                   # 2026-12-03: model arah hadap ML (dimuat saat pertama dipakai)
     try:
         while True:
             gerr = zed.grab(rp_grab)
@@ -571,6 +686,20 @@ def main():
                 person = next((b for b in bodies.body_list if b.id == id_terkunci), None) \
                     or max(bodies.body_list, key=lambda b: b.confidence)
                 id_terkunci = person.id
+            if HADAP_ML_AKTIF[0] and person is not None and analisa.lantai is not None:     # 2026-12-03 arah hadap ML
+                try:
+                    if hadap_ml is None:
+                        from hadap_pedrec import HadapPedRec
+                        hadap_ml = HadapPedRec()
+                        print(">>> Arah hadap ML (PedRecNet) dimuat.")
+                    zed.retrieve_image(img, sl.VIEW.LEFT)
+                    kp0 = np.asarray(person.keypoint, float)[IDX_POSE["PELVIS"]]
+                    h_ml, phi_ml = hadap_ml.heading(img.get_data(), person, kp0 if np.all(np.isfinite(kp0)) else None,
+                                                    analisa.lantai)
+                    analisa.hadap_ml = (t, h_ml, phi_ml)
+                except Exception as e:
+                    print(f">>> Arah hadap ML gagal ({e}); dimatikan, kembali ke arah badan.")
+                    HADAP_ML_AKTIF[0] = False
             msg = analisa.perbarui(person, t)
             out_m = None
             if model is not None:                     # 2026-11-26: model terpilih (setelah lantai diketahui)
@@ -580,7 +709,7 @@ def main():
                 X_m = C_m = None
                 if person is not None and analisa.lantai is not None:
                     X_m, C_m = ML.ModelLive.dari_person(person, analisa.lantai)
-                h_m = msg["heading_lantai_deg"] if msg["heading_lantai_deg"] is not None else np.nan
+                h_m = msg["heading_badan_deg"] if msg.get("heading_badan_deg") is not None else np.nan   # 2026-12-02 mentah (model tetap)
                 out_m = model.update(t, X_m, C_m, h_m) if analisa.lantai is not None else {}
                 model.ms["total_model"].append((time.perf_counter() - t_m0) * 1000)
                 msg["model"] = {k: v for k, v in out_m.items() if not k.startswith("_")}
@@ -606,7 +735,10 @@ def main():
                                msg["tinggi_kamera_m"] if msg["tinggi_kamera_m"] is not None else "",
                                analisa.catatan_jatuh, analisa.pesan]
                               + ([round(float(analisa.fitur[k]), 3) for k in ("tilt", "knee", "thigh", "ratio", "extent",
-                                                                               "neck_above")] if analisa.fitur else [""] * 6))
+                                                                               "neck_above")] if analisa.fitur else [""] * 6)
+                              + ["" if msg.get("heading_badan_deg") is None else msg["heading_badan_deg"],
+                                 msg.get("hadap_sumber") or "",
+                                 "" if msg.get("arah_jalan_deg") is None else msg["arah_jalan_deg"]])
             if analisa.catatan_jatuh and analisa.catatan_jatuh != catatan_lalu:
                 print(f">>> {analisa.catatan_jatuh}")
                 catatan_lalu = analisa.catatan_jatuh

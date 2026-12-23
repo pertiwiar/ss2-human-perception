@@ -21,6 +21,7 @@ Heading orang (derajat, pada bidang lantai): 0 = menghadap searah kamera (membel
 """
 import json
 import math
+import os
 
 import numpy as np
 
@@ -124,6 +125,12 @@ def deteksi_lantai(zed, sl, tinggi_min=0.5, tinggi_max=3.5, prior_tinggi=None):
     if err != sl.ERROR_CODE.SUCCESS:
         return None, f"lantai belum terlihat ({err})"
     b = BidangLantai.dari_persamaan(plane.get_plane_equation())
+    # 2026-12-03: tinggi kamera harus dekat nilai terukur (--tinggi-kamera). Sesi SS3 3 Des dengan lantai 2,40-2,48 m
+    # (terukur 2,24-2,25): tinggi kepala berdiri +0,15-0,2 m; video_jatuh_1349 (2,46 m) -> 6/6 jatuh tidak terdeteksi.
+    # Sesi normal 2,20-2,33 m. Hanya berlaku bila prior_tinggi diberikan; SS2_MAKS_BEDA_TINGGI_M=0 = mati.
+    if prior_tinggi and MAKS_BEDA_TINGGI_M > 0 and abs(b.tinggi_kamera - float(prior_tinggi)) > MAKS_BEDA_TINGGI_M:
+        return None, (f"bidang ditolak: tinggi kamera {b.tinggi_kamera:.2f} m beda > {MAKS_BEDA_TINGGI_M:.2f} m dari "
+                      f"terukur {float(prior_tinggi):.2f} m (menunduk {b.depresi_deg:.1f} deg)")
     if not (tinggi_min <= b.tinggi_kamera <= tinggi_max):
         return None, (f"bidang ditolak: tinggi kamera {b.tinggi_kamera:.2f} m di luar "
                       f"[{tinggi_min:.2f}, {tinggi_max:.2f}] (meja/benda lain, bukan lantai?)")
@@ -140,6 +147,7 @@ def deteksi_lantai(zed, sl, tinggi_min=0.5, tinggi_max=3.5, prior_tinggi=None):
 
 
 MAKS_BEDA_IMU_DEG = 3.0
+MAKS_BEDA_TINGGI_M = float(os.environ.get("SS2_MAKS_BEDA_TINGGI_M", "0.10"))   # 2026-12-03
 
 
 def beda_dengan_imu(zed, sl, normal):
